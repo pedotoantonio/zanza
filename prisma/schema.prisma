@@ -1,0 +1,137 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  SKILLED
+  SCOUT
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  CANCELED
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model User {
+  id               String        @id @default(cuid())
+  name             String?
+  email            String        @unique
+  emailVerified    DateTime?
+  image            String?
+  role             UserRole      @default(SCOUT)
+  offers           Offer[]       @relation("OffersBySkilled")
+  messagesSent     Message[]     @relation("Sender")
+  messagesReceived Message[]     @relation("Receiver")
+  sessions         Session[]
+  accounts         Account[]
+  reviewsGiven     Review[]      @relation("Reviewer")
+  reviewsReceived  Review[]      @relation("Reviewee")
+  transactions     Transaction[]
+}
+
+model Offer {
+  id           String        @id @default(cuid())
+  title        String
+  description  String
+  category     String
+  price        Float
+  duration     Int
+  createdAt    DateTime      @default(now())
+  skilled      User          @relation(fields: [skilledId], references: [id], name: "OffersBySkilled")
+  skilledId    String
+  reviews      Review[]
+  transactions Transaction[]
+
+  @@index([skilledId])
+  @@index([category])
+}
+
+model Message {
+  id         String   @id @default(cuid())
+  content    String
+  createdAt  DateTime @default(now())
+  sender     User     @relation(fields: [senderId], references: [id], name: "Sender")
+  senderId   String
+  receiver   User     @relation(fields: [receiverId], references: [id], name: "Receiver")
+  receiverId String
+
+  @@index([senderId])
+  @@index([receiverId])
+}
+
+model Transaction {
+  id              String            @id @default(cuid())
+  amount          Float
+  currency        String            @default("USD")
+  status          TransactionStatus @default(PENDING)
+  stripeSessionId String?           @unique
+  createdAt       DateTime          @default(now())
+  offer           Offer             @relation(fields: [offerId], references: [id])
+  offerId         String
+  scout           User              @relation(fields: [scoutId], references: [id])
+  scoutId         String
+
+  @@index([offerId])
+  @@index([scoutId])
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now())
+  reviewer   User     @relation(fields: [reviewerId], references: [id], name: "Reviewer")
+  reviewerId String
+  reviewee   User     @relation(fields: [revieweeId], references: [id], name: "Reviewee")
+  revieweeId String
+  offer      Offer    @relation(fields: [offerId], references: [id])
+  offerId    String
+
+  @@unique([reviewerId, offerId])
+  @@index([reviewerId])
+  @@index([revieweeId])
+  @@index([offerId])
+}
