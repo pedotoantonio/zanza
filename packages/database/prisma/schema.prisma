@@ -1,0 +1,780 @@
+// ===========================================
+// Zanzà Database Schema
+// ===========================================
+// Prisma schema for the Zanzà marketplace platform
+// PostgreSQL 16 with PostGIS extension
+// ===========================================
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions", "fullTextSearch"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  // Note: Extensions (postgis, pg_trgm, uuid-ossp) are created via init-db.sql
+  // during container initialization to avoid Prisma extension installation issues
+}
+
+// ===========================================
+// IDENTITY MODULE
+// ===========================================
+
+/// User account - core identity
+model User {
+  id              String    @id @default(uuid()) @db.Uuid
+  email           String    @unique @db.VarChar(255)
+  passwordHash    String    @map("password_hash") @db.VarChar(255)
+  phone           String?   @db.VarChar(20)
+  kycLevel        KycLevel  @default(NONE) @map("kyc_level")
+  kycProviderRef  String?   @map("kyc_provider_ref") @db.VarChar(255)
+  fiscalCode      String?   @map("fiscal_code") @db.VarChar(16)
+  iban            String?   @db.VarChar(34)
+  locale          String    @default("it") @db.VarChar(5)
+  status          UserStatus @default(ACTIVE)
+  emailVerifiedAt DateTime? @map("email_verified_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  // Relations
+  roles              UserRole[]
+  sessions           UserSession[]
+  listingsAsSkilled  Listing[]          @relation("SkilledListings")
+  dealsAsSkilled     Deal[]             @relation("SkilledDeals")
+  dealsAsScout       Deal[]             @relation("ScoutDeals")
+  savedSearches      SavedSearch[]
+  vaultAccessLogs    VaultAccessLog[]
+  chatMessagesSent   ChatMessage[]
+  notifications      Notification[]
+  reviewsAuthored    Review[]           @relation("AuthorReviews")
+  reviewsReceived    Review[]           @relation("TargetReviews")
+  reputationScores   ReputationScore[]
+  badges             Badge[]
+  disputesOpened     Dispute[]          @relation("OpenerDisputes")
+  disputesModerated  Dispute[]          @relation("ModeratorDisputes")
+  disputeEvidence    DisputeEvidence[]
+  wallet             Wallet?
+  receipts           Receipt[]
+  dealStateChanges   DealStateHistory[] @relation("TransitionedBy")
+
+  @@index([email])
+  @@index([status])
+  @@index([kycLevel])
+  @@index([createdAt])
+  @@map("users")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum KycLevel {
+  NONE
+  BASIC
+  VERIFIED
+  ENHANCED
+}
+
+/// User roles per vertical
+model UserRole {
+  id          String       @id @default(uuid()) @db.Uuid
+  userId      String       @map("user_id") @db.Uuid
+  verticalCode String      @map("vertical_code") @db.VarChar(50)
+  role        RoleType
+  enabledAt   DateTime     @default(now()) @map("enabled_at")
+
+  // Relations
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vertical Vertical @relation(fields: [verticalCode], references: [code])
+
+  @@unique([userId, verticalCode, role])
+  @@index([userId])
+  @@index([verticalCode])
+  @@map("user_roles")
+}
+
+enum RoleType {
+  SKILLED
+  SCOUT
+  SCOUT_PRO
+  MODERATOR
+  ADMIN
+}
+
+/// User sessions for refresh token management
+model UserSession {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  refreshTokenHash String   @map("refresh_token_hash") @db.VarChar(255)
+  expiresAt        DateTime @map("expires_at")
+  ipAddress        String?  @map("ip_address") @db.VarChar(45)
+  userAgent        String?  @map("user_agent") @db.VarChar(500)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("user_sessions")
+}
+
+// ===========================================
+// CATALOG MODULE
+// ===========================================
+
+/// Marketplace verticals (categories)
+model Vertical {
+  code        String         @id @db.VarChar(50)
+  name        String         @db.VarChar(100)
+  nameEn      String?        @map("name_en") @db.VarChar(100)
+  description String?        @db.Text
+  status      VerticalStatus @default(DRAFT)
+  configJson  Json?          @map("config_json")
+  launchedAt  DateTime?      @map("launched_at")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  listings         Listing[]
+  userRoles        UserRole[]
+  savedSearches    SavedSearch[]
+  reputationScores ReputationScore[]
+
+  @@map("verticals")
+}
+
+enum VerticalStatus {
+  DRAFT
+  ACTIVE
+  DEPRECATED
+}
+
+/// Listing - information being sold
+model Listing {
+  id              String        @id @default(uuid()) @db.Uuid
+  verticalCode    String        @map("vertical_code") @db.VarChar(50)
+  skilledUserId   String        @map("skilled_user_id") @db.Uuid
+  title           String        @db.VarChar(200)
+  description     String?       @db.Text
+  publicMetadata  Json          @map("public_metadata")
+  priceMode       PriceMode     @map("price_mode")
+  priceValue      Decimal       @map("price_value") @db.Decimal(12, 2)
+  currency        String        @default("EUR") @db.VarChar(3)
+  status          ListingStatus @default(DRAFT)
+  viewCount       Int           @default(0) @map("view_count")
+  interestCount   Int           @default(0) @map("interest_count")
+  expiresAt       DateTime?     @map("expires_at")
+  publishedAt     DateTime?     @map("published_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  vertical          Vertical           @relation(fields: [verticalCode], references: [code])
+  skilledUser       User               @relation("SkilledListings", fields: [skilledUserId], references: [id])
+  vault             Vault?
+  realEstateDetails RealEstateListing?
+  deals             Deal[]
+
+  @@index([verticalCode])
+  @@index([skilledUserId])
+  @@index([status])
+  @@index([priceValue])
+  @@index([createdAt])
+  @@index([publishedAt])
+  @@map("listings")
+}
+
+enum PriceMode {
+  FIXED
+  NEGOTIABLE
+  AUCTION
+}
+
+enum ListingStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  SUSPENDED
+  EXPIRED
+  SOLD
+}
+
+/// Real estate specific listing details
+model RealEstateListing {
+  id           String                  @id @default(uuid()) @db.Uuid
+  listingId    String                  @unique @map("listing_id") @db.Uuid
+  areaMacro    String                  @map("area_macro") @db.VarChar(100)
+  areaDetail   String?                 @map("area_detail") @db.VarChar(200)
+  areaSqm      Decimal                 @map("area_sqm") @db.Decimal(8, 2)
+  rooms        Int
+  bathrooms    Int
+  floor        Int?
+  totalFloors  Int?                    @map("total_floors")
+  yearBuilt    Int?                    @map("year_built")
+  energyClass  EnergyClass?            @map("energy_class")
+  propertyType RealEstatePropertyType  @map("property_type")
+  condition    RealEstateCondition?
+  hasGarage    Boolean                 @default(false) @map("has_garage")
+  hasGarden    Boolean                 @default(false) @map("has_garden")
+  hasTerrace   Boolean                 @default(false) @map("has_terrace")
+  hasElevator  Boolean                 @default(false) @map("has_elevator")
+  heating      String?                 @db.VarChar(50)
+  exposure     String?                 @db.VarChar(50)
+  // PostGIS geography point for location
+  latitude     Decimal?                @db.Decimal(10, 7)
+  longitude    Decimal?                @db.Decimal(10, 7)
+  // Note: geo_point would be added via raw SQL migration for PostGIS GEOGRAPHY type
+
+  // Relations
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([areaMacro])
+  @@index([propertyType])
+  @@index([areaSqm])
+  @@index([rooms])
+  @@map("real_estate_listings")
+}
+
+enum EnergyClass {
+  A4
+  A3
+  A2
+  A1
+  B
+  C
+  D
+  E
+  F
+  G
+}
+
+enum RealEstatePropertyType {
+  APARTMENT
+  HOUSE
+  VILLA
+  COMMERCIAL
+  LAND
+  OTHER
+}
+
+enum RealEstateCondition {
+  NEW
+  EXCELLENT
+  GOOD
+  TO_RENOVATE
+  TO_BUILD
+}
+
+/// Saved searches with optional alerts
+model SavedSearch {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  verticalCode String   @map("vertical_code") @db.VarChar(50)
+  name         String?  @db.VarChar(100)
+  criteriaJson Json     @map("criteria_json")
+  alertEnabled Boolean  @default(false) @map("alert_enabled")
+  lastAlertAt  DateTime? @map("last_alert_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vertical Vertical @relation(fields: [verticalCode], references: [code])
+
+  @@index([userId])
+  @@index([verticalCode])
+  @@map("saved_searches")
+}
+
+// ===========================================
+// VAULT MODULE
+// ===========================================
+
+/// Encrypted vault for confidential listing data
+model Vault {
+  id               String   @id @default(uuid()) @db.Uuid
+  listingId        String   @unique @map("listing_id") @db.Uuid
+  encryptedBlobRef String   @map("encrypted_blob_ref") @db.VarChar(500)
+  dekEncrypted     String   @map("dek_encrypted") @db.Text
+  checksumSha256   String   @map("checksum_sha256") @db.VarChar(64)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  // Relations
+  listing    Listing          @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  accessLogs VaultAccessLog[]
+
+  @@map("vaults")
+}
+
+/// Audit log for vault access
+model VaultAccessLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  vaultId        String   @map("vault_id") @db.Uuid
+  accessorUserId String   @map("accessor_user_id") @db.Uuid
+  dealId         String   @map("deal_id") @db.Uuid
+  ipAddress      String?  @map("ip_address") @db.VarChar(45)
+  accessedAt     DateTime @default(now()) @map("accessed_at")
+
+  // Relations
+  vault    Vault @relation(fields: [vaultId], references: [id], onDelete: Cascade)
+  accessor User  @relation(fields: [accessorUserId], references: [id])
+  deal     Deal  @relation(fields: [dealId], references: [id])
+
+  @@index([vaultId])
+  @@index([accessorUserId])
+  @@index([dealId])
+  @@index([accessedAt])
+  @@map("vault_access_logs")
+}
+
+// ===========================================
+// DEAL MODULE
+// ===========================================
+
+/// Deal - agreement between Skilled and Scout
+model Deal {
+  id                 String     @id @default(uuid()) @db.Uuid
+  listingId          String     @map("listing_id") @db.Uuid
+  scoutUserId        String     @map("scout_user_id") @db.Uuid
+  skilledUserId      String     @map("skilled_user_id") @db.Uuid
+  agreedAmount       Decimal?   @map("agreed_amount") @db.Decimal(12, 2)
+  feeAmount          Decimal?   @map("fee_amount") @db.Decimal(12, 2)
+  currency           String     @default("EUR") @db.VarChar(3)
+  status             DealStatus @default(INTEREST_MANIFESTED)
+  escrowRef          String?    @map("escrow_ref") @db.VarChar(255)
+  outcomeEvidenceRef String?    @map("outcome_evidence_ref") @db.VarChar(500)
+  outcomeDescription String?    @map("outcome_description") @db.Text
+  outcomeVerifiedAt  DateTime?  @map("outcome_verified_at")
+  completedAt        DateTime?  @map("completed_at")
+  expiresAt          DateTime?  @map("expires_at")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
+
+  // Relations
+  listing            Listing             @relation(fields: [listingId], references: [id])
+  scoutUser          User                @relation("ScoutDeals", fields: [scoutUserId], references: [id])
+  skilledUser        User                @relation("SkilledDeals", fields: [skilledUserId], references: [id])
+  contract           Contract?
+  stateHistory       DealStateHistory[]
+  vaultAccessLogs    VaultAccessLog[]
+  chatMessages       ChatMessage[]
+  escrowTransactions EscrowTransaction[]
+  reviews            Review[]
+  dispute            Dispute?
+  receipts           Receipt[]
+
+  @@index([listingId])
+  @@index([scoutUserId])
+  @@index([skilledUserId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("deals")
+}
+
+enum DealStatus {
+  INTEREST_MANIFESTED
+  TERMS_PROPOSED
+  TERMS_ACCEPTED
+  CONTRACT_PENDING
+  CONTRACT_SIGNED
+  ESCROWED
+  OUTCOME_PENDING
+  OUTCOME_CONFIRMED
+  COMPLETED
+  DISPUTED
+  REFUNDED
+  REJECTED
+  EXPIRED
+}
+
+/// Deal state transition history
+model DealStateHistory {
+  id             String     @id @default(uuid()) @db.Uuid
+  dealId         String     @map("deal_id") @db.Uuid
+  fromState      DealStatus? @map("from_state")
+  toState        DealStatus @map("to_state")
+  transitionedAt DateTime   @default(now()) @map("transitioned_at")
+  transitionedBy String?    @map("transitioned_by") @db.Uuid
+  reason         String?    @db.Text
+
+  // Relations
+  deal            Deal  @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  transitionedByUser User? @relation("TransitionedBy", fields: [transitionedBy], references: [id])
+
+  @@index([dealId])
+  @@index([transitionedAt])
+  @@map("deal_state_history")
+}
+
+/// Contract for deal
+model Contract {
+  id                     String         @id @default(uuid()) @db.Uuid
+  dealId                 String         @unique @map("deal_id") @db.Uuid
+  templateVersion        String         @map("template_version") @db.VarChar(20)
+  contentPdfRef          String?        @map("content_pdf_ref") @db.VarChar(500)
+  signProviderEnvelopeId String?        @map("sign_provider_envelope_id") @db.VarChar(255)
+  status                 ContractStatus @default(DRAFT)
+  signedAt               DateTime?      @map("signed_at")
+  createdAt              DateTime       @default(now()) @map("created_at")
+  updatedAt              DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  deal Deal @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@map("contracts")
+}
+
+enum ContractStatus {
+  DRAFT
+  PENDING_SIGNATURES
+  PARTIALLY_SIGNED
+  SIGNED
+  VOIDED
+}
+
+// ===========================================
+// PAYMENT MODULE
+// ===========================================
+
+/// Escrow transactions
+model EscrowTransaction {
+  id               String                   @id @default(uuid()) @db.Uuid
+  dealId           String                   @map("deal_id") @db.Uuid
+  pspTransactionId String?                  @map("psp_transaction_id") @db.VarChar(255)
+  type             EscrowTransactionType
+  amountCents      Int                      @map("amount_cents")
+  currency         String                   @default("EUR") @db.VarChar(3)
+  status           EscrowTransactionStatus  @default(PENDING)
+  metadata         Json?
+  createdAt        DateTime                 @default(now()) @map("created_at")
+  completedAt      DateTime?                @map("completed_at")
+
+  // Relations
+  deal Deal @relation(fields: [dealId], references: [id])
+
+  @@index([dealId])
+  @@index([pspTransactionId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("escrow_transactions")
+}
+
+enum EscrowTransactionType {
+  DEPOSIT
+  RELEASE
+  REFUND
+  FEE
+  PAYOUT
+}
+
+enum EscrowTransactionStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+/// User wallets for balance tracking
+model Wallet {
+  userId       String   @id @map("user_id") @db.Uuid
+  balanceCents Int      @default(0) @map("balance_cents")
+  currency     String   @default("EUR") @db.VarChar(3)
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("wallets")
+}
+
+/// Receipts for transactions
+model Receipt {
+  id         String      @id @default(uuid()) @db.Uuid
+  userId     String      @map("user_id") @db.Uuid
+  dealId     String?     @map("deal_id") @db.Uuid
+  type       ReceiptType
+  amount     Decimal     @db.Decimal(12, 2)
+  vatAmount  Decimal?    @map("vat_amount") @db.Decimal(12, 2)
+  currency   String      @default("EUR") @db.VarChar(3)
+  pdfRef     String?     @map("pdf_ref") @db.VarChar(500)
+  issuedAt   DateTime    @default(now()) @map("issued_at")
+
+  // Relations
+  user User  @relation(fields: [userId], references: [id])
+  deal Deal? @relation(fields: [dealId], references: [id])
+
+  @@index([userId])
+  @@index([dealId])
+  @@index([issuedAt])
+  @@map("receipts")
+}
+
+enum ReceiptType {
+  PAYMENT
+  REFUND
+  PAYOUT
+  FEE
+}
+
+// ===========================================
+// REPUTATION MODULE
+// ===========================================
+
+/// Reviews for completed deals
+model Review {
+  id           String    @id @default(uuid()) @db.Uuid
+  dealId       String    @map("deal_id") @db.Uuid
+  authorUserId String    @map("author_user_id") @db.Uuid
+  targetUserId String    @map("target_user_id") @db.Uuid
+  rating       Int       @db.SmallInt // 1-5
+  text         String?   @db.Text
+  hidden       Boolean   @default(false)
+  moderatedAt  DateTime? @map("moderated_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  deal   Deal @relation(fields: [dealId], references: [id])
+  author User @relation("AuthorReviews", fields: [authorUserId], references: [id])
+  target User @relation("TargetReviews", fields: [targetUserId], references: [id])
+
+  @@unique([dealId, authorUserId])
+  @@index([targetUserId])
+  @@index([rating])
+  @@index([createdAt])
+  @@map("reviews")
+}
+
+/// Computed reputation scores
+model ReputationScore {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  verticalCode     String   @map("vertical_code") @db.VarChar(50)
+  score            Int      @default(50) @db.SmallInt // 0-100
+  transactionsCount Int     @default(0) @map("transactions_count")
+  successRate      Decimal  @default(0) @map("success_rate") @db.Decimal(5, 2)
+  avgRating        Decimal? @map("avg_rating") @db.Decimal(3, 2)
+  computedAt       DateTime @default(now()) @map("computed_at")
+
+  // Relations
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vertical Vertical @relation(fields: [verticalCode], references: [code])
+
+  @@unique([userId, verticalCode])
+  @@index([score])
+  @@map("reputation_scores")
+}
+
+/// User badges
+model Badge {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  badgeCode String   @map("badge_code") @db.VarChar(50)
+  earnedAt  DateTime @default(now()) @map("earned_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badgeCode])
+  @@index([badgeCode])
+  @@map("badges")
+}
+
+// ===========================================
+// COMMUNICATION MODULE
+// ===========================================
+
+/// Chat messages within a deal
+model ChatMessage {
+  id              String    @id @default(uuid()) @db.Uuid
+  dealId          String    @map("deal_id") @db.Uuid
+  senderUserId    String    @map("sender_user_id") @db.Uuid
+  content         String    @db.Text
+  contentRedacted String?   @map("content_redacted") @db.Text
+  sentAt          DateTime  @default(now()) @map("sent_at")
+  readAt          DateTime? @map("read_at")
+
+  // Relations
+  deal   Deal @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  sender User @relation(fields: [senderUserId], references: [id])
+
+  @@index([dealId])
+  @@index([senderUserId])
+  @@index([sentAt])
+  @@map("chat_messages")
+}
+
+/// User notifications
+model Notification {
+  id          String             @id @default(uuid()) @db.Uuid
+  userId      String             @map("user_id") @db.Uuid
+  type        NotificationType
+  title       String             @db.VarChar(200)
+  body        String?            @db.Text
+  payloadJson Json?              @map("payload_json")
+  channels    NotificationChannel[]
+  deliveredAt DateTime?          @map("delivered_at")
+  readAt      DateTime?          @map("read_at")
+  createdAt   DateTime           @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([type])
+  @@index([createdAt])
+  @@index([readAt])
+  @@map("notifications")
+}
+
+enum NotificationType {
+  DEAL_INTEREST
+  DEAL_TERMS_PROPOSED
+  DEAL_TERMS_ACCEPTED
+  DEAL_CONTRACT_READY
+  DEAL_SIGNED
+  DEAL_ESCROWED
+  DEAL_OUTCOME_SUBMITTED
+  DEAL_OUTCOME_CONFIRMED
+  DEAL_COMPLETED
+  DEAL_DISPUTED
+  DEAL_REFUNDED
+  DEAL_EXPIRED
+  DEAL_MESSAGE
+  REVIEW_RECEIVED
+  KYC_APPROVED
+  KYC_REJECTED
+  PAYOUT_COMPLETED
+  SYSTEM
+}
+
+enum NotificationChannel {
+  PUSH
+  EMAIL
+  IN_APP
+}
+
+// ===========================================
+// DISPUTE MODULE
+// ===========================================
+
+/// Disputes for deals
+model Dispute {
+  id                  String          @id @default(uuid()) @db.Uuid
+  dealId              String          @unique @map("deal_id") @db.Uuid
+  openerUserId        String          @map("opener_user_id") @db.Uuid
+  category            DisputeCategory
+  reasonText          String          @map("reason_text") @db.Text
+  status              DisputeStatus   @default(OPEN)
+  assignedModeratorId String?         @map("assigned_moderator_id") @db.Uuid
+  decisionText        String?         @map("decision_text") @db.Text
+  decision            DisputeDecision?
+  decisionPayoutJson  Json?           @map("decision_payout_json")
+  openedAt            DateTime        @default(now()) @map("opened_at")
+  resolvedAt          DateTime?       @map("resolved_at")
+
+  // Relations
+  deal              Deal              @relation(fields: [dealId], references: [id])
+  opener            User              @relation("OpenerDisputes", fields: [openerUserId], references: [id])
+  assignedModerator User?             @relation("ModeratorDisputes", fields: [assignedModeratorId], references: [id])
+  evidence          DisputeEvidence[]
+
+  @@index([status])
+  @@index([assignedModeratorId])
+  @@index([openedAt])
+  @@map("disputes")
+}
+
+enum DisputeCategory {
+  OUTCOME_CONTESTED
+  QUALITY_ISSUE
+  FRAUD_SUSPECTED
+  COMMUNICATION_ISSUE
+  OTHER
+}
+
+enum DisputeStatus {
+  OPEN
+  ASSIGNED
+  INVESTIGATING
+  RESOLVED
+  ESCALATED
+}
+
+enum DisputeDecision {
+  FAVOR_SCOUT
+  FAVOR_SKILLED
+  PARTIAL
+  NO_ACTION
+}
+
+/// Evidence submitted for disputes
+model DisputeEvidence {
+  id             String   @id @default(uuid()) @db.Uuid
+  disputeId      String   @map("dispute_id") @db.Uuid
+  uploadedByUserId String @map("uploaded_by_user_id") @db.Uuid
+  fileRef        String   @map("file_ref") @db.VarChar(500)
+  fileName       String   @map("file_name") @db.VarChar(255)
+  mimeType       String   @map("mime_type") @db.VarChar(100)
+  fileSizeBytes  Int      @map("file_size_bytes")
+  description    String?  @db.Text
+  uploadedAt     DateTime @default(now()) @map("uploaded_at")
+
+  // Relations
+  dispute    Dispute @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+  uploadedBy User    @relation(fields: [uploadedByUserId], references: [id])
+
+  @@index([disputeId])
+  @@map("dispute_evidence")
+}
+
+// ===========================================
+// AUDIT MODULE
+// ===========================================
+
+/// Immutable audit log for sensitive events
+model AuditEvent {
+  id         String    @id @default(uuid()) @db.Uuid
+  eventType  String    @map("event_type") @db.VarChar(100)
+  entityType String?   @map("entity_type") @db.VarChar(50)
+  entityId   String?   @map("entity_id") @db.Uuid
+  actorId    String?   @map("actor_id") @db.Uuid
+  actorType  String?   @map("actor_type") @db.VarChar(20) // user, system, webhook
+  ipAddress  String?   @map("ip_address") @db.VarChar(45)
+  userAgent  String?   @map("user_agent") @db.VarChar(500)
+  payload    Json?
+  occurredAt DateTime  @default(now()) @map("occurred_at")
+
+  // No update/delete operations allowed on this table (enforced by app + DB policies)
+  @@index([eventType])
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@index([occurredAt])
+  @@map("audit_events")
+}
+
+// ===========================================
+// OUTBOX PATTERN FOR EVENTS
+// ===========================================
+
+/// Outbox for reliable event publishing
+model Outbox {
+  id           String    @id @default(uuid()) @db.Uuid
+  aggregateType String   @map("aggregate_type") @db.VarChar(100)
+  aggregateId  String    @map("aggregate_id") @db.Uuid
+  eventType    String    @map("event_type") @db.VarChar(100)
+  payload      Json
+  createdAt    DateTime  @default(now()) @map("created_at")
+  processedAt  DateTime? @map("processed_at")
+  retryCount   Int       @default(0) @map("retry_count")
+  error        String?   @db.Text
+
+  @@index([processedAt])
+  @@index([createdAt])
+  @@map("outbox")
+}

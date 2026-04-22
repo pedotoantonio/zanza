@@ -2,28 +2,36 @@
   "name": "@zanza/config",
   "version": "0.1.0",
   "private": true,
-  "description": "Zanzà Config - Shared configurations",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "description": "Zanzà Config - Shared configurations for ESLint, TypeScript, Tailwind",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.js"
-    },
-    "./eslint": {
-      "require": "./eslint/index.js"
-    },
-    "./typescript": {
-      "require": "./typescript/base.json"
-    }
+    ".": "./src/index.js",
+    "./eslint/base": "./eslint/base.js",
+    "./eslint/react": "./eslint/react.js",
+    "./eslint/nest": "./eslint/nest.js",
+    "./typescript/base": "./typescript/base.json",
+    "./typescript/react": "./typescript/react.json",
+    "./typescript/nest": "./typescript/nest.json",
+    "./tailwind": "./tailwind/preset.js"
   },
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
-    "clean": "rm -rf dist"
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@typescript-eslint/eslint-plugin": "^7.1.0",
+    "@typescript-eslint/parser": "^7.1.0",
+    "eslint-config-prettier": "^9.1.0",
+    "eslint-plugin-import": "^2.29.1",
+    "eslint-plugin-react": "^7.33.2",
+    "eslint-plugin-react-hooks": "^4.6.0"
   },
   "devDependencies": {
+    "eslint": "^8.57.0",
     "typescript": "^5.4.0"
+  },
+  "peerDependencies": {
+    "eslint": "^8.0.0",
+    "typescript": "^5.0.0"
   }
 }

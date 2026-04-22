@@ -25,7 +25,8 @@
     "db:reset": "prisma migrate reset"
   },
   "dependencies": {
-    "@prisma/client": "^5.11.0"
+    "@prisma/client": "^5.11.0",
+    "argon2": "^0.31.2"
   },
   "devDependencies": {
     "prisma": "^5.11.0",

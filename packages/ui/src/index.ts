@@ -1,8 +1,11 @@
 // @zanza/ui
-// Design system and components
+// Design system and React components
+
+// Components
+export * from './components';
+
+// Hooks
+export * from './hooks';
 
 // Utils
 export { cn } from './utils';
-
-// Components will be exported here as they are created
-// export * from './components';
