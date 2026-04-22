@@ -1,0 +1,195 @@
+# Zanzà Development Environment
+# Usage: docker compose -f infra/docker-compose.yml up -d
+
+name: zanza-dev
+
+services:
+  # ===========================================
+  # PostgreSQL 16 with PostGIS
+  # ===========================================
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: zanza-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-zanza}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zanza_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-zanza_dev}
+    ports:
+      - "5433:5432"  # Using 5433 to avoid conflict with host PostgreSQL
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zanza} -d ${POSTGRES_DB:-zanza_dev}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - zanza-network
+
+  # ===========================================
+  # Redis 7 for caching and queues
+  # ===========================================
+  redis:
+    image: redis:7-alpine
+    container_name: zanza-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - zanza-network
+
+  # ===========================================
+  # Meilisearch for full-text search
+  # ===========================================
+  meilisearch:
+    image: getmeili/meilisearch:v1.6
+    container_name: zanza-meilisearch
+    restart: unless-stopped
+    environment:
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-zanza_meili_dev_key_32chars!!}
+      MEILI_ENV: development
+      MEILI_NO_ANALYTICS: true
+    ports:
+      - "7700:7700"
+    volumes:
+      - meili_data:/meili_data
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--spider", "http://localhost:7700/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - zanza-network
+
+  # ===========================================
+  # MinIO for S3-compatible object storage
+  # ===========================================
+  minio:
+    image: minio/minio:latest
+    container_name: zanza-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-zanza_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-zanza_minio_secret}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - zanza-network
+
+  # ===========================================
+  # MinIO bucket initialization
+  # ===========================================
+  minio-init:
+    image: minio/mc:latest
+    container_name: zanza-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set zanza http://minio:9000 ${MINIO_ROOT_USER:-zanza_minio} ${MINIO_ROOT_PASSWORD:-zanza_minio_secret};
+      mc mb --ignore-existing zanza/zanza-vault;
+      mc mb --ignore-existing zanza/zanza-documents;
+      mc mb --ignore-existing zanza/zanza-uploads;
+      mc mb --ignore-existing zanza/zanza-contracts;
+      exit 0;
+      "
+    networks:
+      - zanza-network
+
+  # ===========================================
+  # Mailhog for email testing
+  # ===========================================
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: zanza-mailhog
+    restart: unless-stopped
+    ports:
+      - "1025:1025"  # SMTP
+      - "8025:8025"  # Web UI
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8025"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - zanza-network
+
+  # ===========================================
+  # Redis Commander (optional - dev tool)
+  # ===========================================
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: zanza-redis-commander
+    restart: unless-stopped
+    environment:
+      REDIS_HOSTS: local:redis:6379
+    ports:
+      - "8081:8081"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - zanza-network
+    profiles:
+      - tools
+
+  # ===========================================
+  # pgAdmin (optional - dev tool)
+  # ===========================================
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: zanza-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@zanza.local}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+    ports:
+      - "5050:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - zanza-network
+    profiles:
+      - tools
+
+# ===========================================
+# Networks
+# ===========================================
+networks:
+  zanza-network:
+    driver: bridge
+
+# ===========================================
+# Volumes
+# ===========================================
+volumes:
+  postgres_data:
+    name: zanza-postgres-data
+  redis_data:
+    name: zanza-redis-data
+  meili_data:
+    name: zanza-meili-data
+  minio_data:
+    name: zanza-minio-data

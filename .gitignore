@@ -1,0 +1,104 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+.next/
+.turbo/
+out/
+
+# Database
+*.db
+*.sqlite
+prisma/migrations/**/migration_lock.toml
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+.env.production
+.env.staging
+!.env.example
+!.env.test.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# IDE
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.sublime-project
+*.sublime-workspace
+
+# Testing
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+
+# Docker
+.docker/
+
+# Misc
+*.tgz
+*.tar.gz
+*.zip
+.cache/
+tmp/
+temp/
+
+# Secrets (never commit these)
+*.pem
+*.key
+*.crt
+secrets/
+credentials/
+
+# Mobile
+apps/mobile/android/.gradle/
+apps/mobile/android/app/build/
+apps/mobile/android/build/
+apps/mobile/ios/Pods/
+apps/mobile/ios/build/
+apps/mobile/*.xcworkspace
+apps/mobile/*.xcuserdata
+
+# Uploads and user generated content
+uploads/
+public/uploads/
+
+# Prisma
+packages/database/prisma/*.db
+packages/database/prisma/*.db-journal
+
+# MinIO data (dev)
+infra/docker/minio-data/
+
+# Redis data (dev)
+infra/docker/redis-data/
+
+# PostgreSQL data (dev)
+infra/docker/postgres-data/
+
+# Meilisearch data (dev)
+infra/docker/meili-data/
+
+# Mailhog data
+infra/docker/mailhog-data/

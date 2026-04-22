@@ -1,0 +1,75 @@
+# Zanzà API - NestJS Backend
+# Multi-stage build for optimized production image
+
+# ====================
+# Stage 1: Base
+# ====================
+FROM node:20-alpine AS base
+RUN apk add --no-cache libc6-compat
+RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
+WORKDIR /app
+
+# ====================
+# Stage 2: Dependencies
+# ====================
+FROM base AS deps
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json ./apps/api/
+COPY packages/database/package.json ./packages/database/
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/config/package.json ./packages/config/
+RUN pnpm install --frozen-lockfile
+
+# ====================
+# Stage 3: Builder
+# ====================
+FROM base AS builder
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/apps/api/node_modules ./apps/api/node_modules
+COPY --from=deps /app/packages/database/node_modules ./packages/database/node_modules
+COPY --from=deps /app/packages/shared/node_modules ./packages/shared/node_modules
+COPY --from=deps /app/packages/config/node_modules ./packages/config/node_modules
+COPY . .
+
+# Generate Prisma client
+RUN pnpm --filter @zanza/database db:generate
+
+# Build shared packages first
+RUN pnpm --filter @zanza/shared build
+RUN pnpm --filter @zanza/config build
+
+# Build API
+RUN pnpm --filter @zanza/api build
+
+# ====================
+# Stage 4: Runner (Production)
+# ====================
+FROM node:20-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+RUN addgroup --system --gid 1001 nodejs
+RUN adduser --system --uid 1001 nestjs
+
+# Copy built application
+COPY --from=builder --chown=nestjs:nodejs /app/apps/api/dist ./apps/api/dist
+COPY --from=builder --chown=nestjs:nodejs /app/apps/api/package.json ./apps/api/
+COPY --from=builder --chown=nestjs:nodejs /app/packages/database/dist ./packages/database/dist
+COPY --from=builder --chown=nestjs:nodejs /app/packages/database/package.json ./packages/database/
+COPY --from=builder --chown=nestjs:nodejs /app/packages/database/prisma ./packages/database/prisma
+COPY --from=builder --chown=nestjs:nodejs /app/packages/shared/dist ./packages/shared/dist
+COPY --from=builder --chown=nestjs:nodejs /app/packages/shared/package.json ./packages/shared/
+COPY --from=builder --chown=nestjs:nodejs /app/packages/config/dist ./packages/config/dist
+COPY --from=builder --chown=nestjs:nodejs /app/packages/config/package.json ./packages/config/
+COPY --from=builder --chown=nestjs:nodejs /app/node_modules ./node_modules
+COPY --from=builder --chown=nestjs:nodejs /app/package.json ./
+
+USER nestjs
+
+EXPOSE 3001
+
+ENV PORT=3001
+ENV HOST=0.0.0.0
+
+CMD ["node", "apps/api/dist/main.js"]

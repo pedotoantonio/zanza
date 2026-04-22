@@ -1,0 +1,29 @@
+{
+  "name": "@zanza/config",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zanzà Config - Shared configurations",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    },
+    "./eslint": {
+      "require": "./eslint/index.js"
+    },
+    "./typescript": {
+      "require": "./typescript/base.json"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0"
+  }
+}
