@@ -52,5 +52,35 @@
     "*.{json,md}": [
       "prettier --write"
     ]
+  },
+  "dependencies": {
+    "@nestjs/platform-socket.io": "^11.1.19",
+    "@nestjs/websockets": "^11.1.19",
+    "socket.io": "^4.8.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "@remix-run/node": ">=2.17.2",
+      "@remix-run/router": ">=1.23.2",
+      "@remix-run/server-runtime": ">=2.17.2",
+      "glob": ">=10.5.0",
+      "tar": ">=7.5.7",
+      "semver": ">=7.5.2",
+      "multer": ">=2.1.1",
+      "picomatch": ">=4.0.4",
+      "lodash": ">=4.18.0",
+      "@xmldom/xmldom": ">=0.8.13"
+    },
+    "pnpm": {
+      "audit": {
+        "ignore": [
+          "ip:GHSA-78xj-cgh5-2h22"
+        ]
+      }
+    }
+  },
+  "__vulnerabilityNotes": {
+    "ip": "No patched version available. Used only in react-native dev tools, not runtime.",
+    "next": "Requires upgrade to Next.js 15 (breaking change). Server Components DoS - mitigated by nginx/CDN rate limiting. Plan upgrade for Q2 2026."
   }
 }

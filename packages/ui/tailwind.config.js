@@ -1,4 +1,7 @@
-export const zanzaPreset = {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.zanzaPreset = void 0;
+exports.zanzaPreset = {
     theme: {
         extend: {
             colors: {
@@ -126,8 +129,8 @@ const config = {
         '../../apps/admin/src/**/*.{js,ts,jsx,tsx}',
     ],
     darkMode: 'class',
-    presets: [zanzaPreset],
+    presets: [exports.zanzaPreset],
     plugins: [],
 };
-export default config;
+exports.default = config;
 //# sourceMappingURL=tailwind.config.js.map

@@ -28,9 +28,9 @@
     }
   },
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
-    "clean": "rm -rf dist",
+    "build": "tsc -b",
+    "dev": "tsc -b --watch",
+    "clean": "rm -rf dist .turbo",
     "lint": "eslint src --ext .ts",
     "test": "jest"
   },

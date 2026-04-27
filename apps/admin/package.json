@@ -2,27 +2,25 @@
   "name": "@zanza/admin",
   "version": "0.1.0",
   "private": true,
-  "description": "Zanzà Admin - Next.js Admin Dashboard",
+  "description": "Zanza Admin - Next.js Admin Dashboard",
   "scripts": {
-    "dev": "next dev -p 3002",
+    "dev": "next dev -p 3009",
     "build": "next build",
-    "start": "next start -p 3002",
+    "start": "next start -p 3009",
     "lint": "next lint",
     "clean": "rm -rf .next"
   },
   "dependencies": {
-    "@hookform/resolvers": "^3.3.4",
-    "@tanstack/react-query": "^5.24.0",
-    "@zanza/api-client": "workspace:*",
+    "@tanstack/react-query": "^5.28.0",
     "@zanza/shared": "workspace:*",
-    "@zanza/ui": "workspace:*",
+    "axios": "^1.6.8",
+    "date-fns": "^3.6.0",
+    "lucide-react": "^0.358.0",
     "next": "^14.1.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-hook-form": "^7.50.1",
     "recharts": "^2.12.0",
-    "zod": "^3.22.0",
-    "zustand": "^4.5.0"
+    "zustand": "^4.5.2"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
